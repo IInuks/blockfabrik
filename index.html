@@ -1,0 +1,410 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Blockfabrik Auslastung</title>
+<meta name="theme-color" content="#191919">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<style>
+  :root {
+    --bg: #f5f5f5; --surface: #ffffff; --text: #191919; --text-2: #666666;
+    --grid: #e6e6e6; --line: #257de0; --band: rgba(37,125,224,.16);
+    --today: #f47230; --best: rgba(10,172,35,.16); --best-edge: #0aac23;
+    --chip: #ececec; --chip-on: #191919; --chip-on-text: #ffffff;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #111111; --surface: #191919; --text: #efefef; --text-2: #9c9c9c;
+      --grid: #2c2c2c; --line: #338ced; --band: rgba(51,140,237,.22);
+      --today: #e76624; --best: rgba(10,172,35,.20); --best-edge: #0aac23;
+      --chip: #262626; --chip-on: #efefef; --chip-on-text: #191919;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text);
+    font: 15px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    padding: env(safe-area-inset-top) 0 env(safe-area-inset-bottom); }
+  main { max-width: 760px; margin: 0 auto; padding: 16px 14px 40px; }
+  h1 { font-size: 20px; margin: 4px 0 12px; }
+  h2 { font-size: 16px; margin: 0 0 10px; }
+  .card { background: var(--surface); border-radius: 14px; padding: 14px; margin-bottom: 14px; }
+  .muted { color: var(--text-2); font-size: 13px; }
+  .now { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; }
+  .now .big { font-size: 44px; font-weight: 700; font-variant-numeric: tabular-nums; line-height: 1; }
+  .meter { height: 8px; border-radius: 4px; background: var(--grid); overflow: hidden; margin-top: 10px; }
+  .meter > div { height: 100%; background: var(--line); border-radius: 4px; }
+  .chips { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 10px; }
+  .chip { border: 0; background: var(--chip); color: var(--text); border-radius: 999px;
+    padding: 7px 12px; font: inherit; font-size: 14px; cursor: pointer; min-height: 36px; }
+  .chip[aria-pressed="true"] { background: var(--chip-on); color: var(--chip-on-text); font-weight: 600; }
+  .row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-bottom: 8px; }
+  select { font: inherit; padding: 6px 8px; border-radius: 8px; background: var(--chip); color: var(--text); border: 0; }
+  .chartwrap { position: relative; touch-action: pan-y; }
+  svg text { fill: var(--text-2); font-size: 11px; }
+  .tip { position: absolute; pointer-events: none; background: var(--text); color: var(--surface);
+    padding: 6px 8px; border-radius: 8px; font-size: 12px; white-space: nowrap; display: none;
+    transform: translate(-50%, -100%); }
+  .legend { display: flex; gap: 14px; flex-wrap: wrap; font-size: 13px; color: var(--text-2); margin-top: 6px; }
+  .legend i { display: inline-block; width: 14px; height: 3px; border-radius: 2px; vertical-align: middle; margin-right: 5px; }
+  .legend i.box { height: 10px; }
+  ol.best { margin: 6px 0 0; padding-left: 22px; }
+  ol.best li { margin: 4px 0; font-variant-numeric: tabular-nums; }
+  ol.best b { font-weight: 650; }
+  table { width: 100%; border-collapse: collapse; font-size: 14px; font-variant-numeric: tabular-nums; }
+  td, th { padding: 6px 4px; text-align: left; border-bottom: 1px solid var(--grid); }
+  th { color: var(--text-2); font-weight: 500; font-size: 13px; }
+  .heat { display: grid; grid-template-columns: 26px repeat(16, 1fr); gap: 2px; font-size: 11px; }
+  .heat .lab { color: var(--text-2); display: flex; align-items: center; }
+  .heat .hl { color: var(--text-2); text-align: center; }
+  .heat .cell { aspect-ratio: 1 / 1.1; border-radius: 4px; cursor: pointer; border: 0; padding: 0; }
+  .heat .cell.na { background: transparent; outline: 1px dashed var(--grid); outline-offset: -1px; cursor: default; }
+  .scale { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--text-2); margin-top: 8px; }
+  .scale .bar { flex: 0 0 120px; height: 8px; border-radius: 4px; }
+  .msg { padding: 12px; border-radius: 10px; background: var(--chip); }
+  .demo { display: inline-block; font-size: 12px; font-weight: 600; padding: 2px 8px; border-radius: 999px; background: var(--today); color: #fff; margin-left: 6px; vertical-align: middle; }
+  button.link { background: none; border: 0; color: var(--line); font: inherit; padding: 0; cursor: pointer; text-decoration: underline; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Blockfabrik Auslastung <span id="demoBadge" class="demo" hidden>Beispieldaten</span></h1>
+
+  <section class="card" id="nowCard">
+    <div class="muted">Gerade eben</div>
+    <div class="now"><span class="big" id="nowPct">–</span><span id="nowDetail" class="muted"></span></div>
+    <div class="meter"><div id="nowBar" style="width:0"></div></div>
+  </section>
+
+  <div id="message"></div>
+
+  <section class="card" id="dayCard">
+    <h2>Verlauf pro Wochentag</h2>
+    <div class="chips" id="dayChips" role="group" aria-label="Wochentag"></div>
+    <div class="row">
+      <label class="muted">Zeitraum
+        <select id="range">
+          <option value="28">letzte 4 Wochen</option>
+          <option value="84" selected>letzte 12 Wochen</option>
+          <option value="0">alles</option>
+        </select>
+      </label>
+      <label class="muted">Ich bleibe
+        <select id="session">
+          <option value="4">1 Std.</option>
+          <option value="6">1,5 Std.</option>
+          <option value="8" selected>2 Std.</option>
+          <option value="12">3 Std.</option>
+        </select>
+      </label>
+    </div>
+    <div class="chartwrap" id="chartWrap">
+      <svg id="chart" width="100%" height="240" role="img" aria-label="Durchschnittliche Auslastung im Tagesverlauf"></svg>
+      <div class="tip" id="tip"></div>
+    </div>
+    <div class="legend" id="legend"></div>
+    <h2 style="margin-top:14px">Beste Zeiten</h2>
+    <div id="bestList"></div>
+  </section>
+
+  <section class="card">
+    <h2>Wochenübersicht</h2>
+    <div class="muted" style="margin-bottom:8px">Ø Auslastung pro Stunde. Tippe ein Feld an, um den Tag zu öffnen.</div>
+    <div class="heat" id="heat"></div>
+    <div class="scale"><span>0 %</span><span class="bar" id="scaleBar"></span><span>100 %</span></div>
+  </section>
+
+  <section class="card">
+    <h2>Beste Zeit je Wochentag</h2>
+    <table><thead><tr><th>Tag</th><th>Zeitfenster</th><th>Ø</th><th>Tage</th></tr></thead><tbody id="bestTable"></tbody></table>
+  </section>
+
+  <p class="muted" id="footer"></p>
+</main>
+
+<script>
+(() => {
+  // ---------- Konfiguration ----------
+  const TZ = "Europe/Vienna";
+  const SLOT = 15;                 // Minuten pro Slot
+  const OPEN = 7 * 60 + 30;        // 7:30
+  const CLOSE = [23*60, 23*60, 23*60, 23*60, 23*60, 22*60, 22*60]; // Mo..So
+  const DAYS = ["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"];
+  const DAYS_LONG = ["Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag", "Sonntag"];
+
+  // Datenquelle: ?src=URL, sonst automatisch aus <user>.github.io/<repo>/ abgeleitet
+  function dataUrl() {
+    const q = new URLSearchParams(location.search);
+    if (q.get("src")) return q.get("src");
+    const m = location.hostname.match(/^([^.]+)\.github\.io$/i);
+    const repo = location.pathname.split("/").filter(Boolean)[0];
+    if (m && repo) return `https://raw.githubusercontent.com/${m[1]}/${repo}/data/occupancy.csv`;
+    return "occupancy.csv";
+  }
+
+  // ---------- Zeit-Helfer ----------
+  const fmtParts = new Intl.DateTimeFormat("en-GB", { timeZone: TZ, weekday: "short",
+    year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hour12: false });
+  const WD = { Mon: 0, Tue: 1, Wed: 2, Thu: 3, Fri: 4, Sat: 5, Sun: 6 };
+  function local(date) {
+    const p = {}; for (const x of fmtParts.formatToParts(date)) p[x.type] = x.value;
+    const hour = +p.hour % 24;
+    return { wd: WD[p.weekday], day: `${p.year}-${p.month}-${p.day}`, min: hour * 60 + +p.minute };
+  }
+  const hhmm = m => `${Math.floor(m / 60)}:${String(m % 60).padStart(2, "0")}`;
+
+  // ---------- Daten laden ----------
+  async function load() {
+    const res = await fetch(dataUrl() + (dataUrl().includes("?") ? "&" : "?") + "t=" + Date.now(), { cache: "no-store" });
+    if (!res.ok) throw new Error("HTTP " + res.status);
+    return parseCsv(await res.text());
+  }
+  function parseCsv(text) {
+    const rows = [];
+    for (const line of text.trim().split(/\r?\n/).slice(1)) {
+      const [ts, counter, maxcount, pct] = line.split(",");
+      const t = new Date(ts);
+      const p = parseFloat(pct);
+      if (!isNaN(t) && !isNaN(p)) rows.push({ t, p: Math.min(p, 100), c: +counter, m: +maxcount });
+    }
+    return rows;
+  }
+
+  // Beispieldaten (deutlich als solche markiert), nur wenn man "Demo" antippt
+  function demoData() {
+    const rows = [], now = Date.now();
+    const curve = (wd, min) => {
+      const h = min / 60, we = wd >= 5;
+      const eve = Math.exp(-((h - (we ? 16 : 18.8)) ** 2) / (we ? 9 : 3.5)) * (we ? 72 : 88);
+      const noon = Math.exp(-((h - 12.5) ** 2) / 2) * (we ? 40 : 22);
+      return Math.max(3, 8 + eve + noon - (wd === 4 ? 12 : 0));
+    };
+    for (let t = now - 84 * 864e5; t <= now; t += 10 * 6e4) {
+      const L = local(new Date(t));
+      if (L.min < OPEN || L.min > CLOSE[L.wd]) continue;
+      const p = Math.min(100, Math.max(0, curve(L.wd, L.min) + (Math.random() - .5) * 14));
+      rows.push({ t: new Date(t), p: Math.round(p * 10) / 10, c: Math.round(p * 2), m: 200 });
+    }
+    return rows;
+  }
+
+  // ---------- Auswertung ----------
+  function aggregate(rows, rangeDays) {
+    const cutoff = rangeDays ? Date.now() - rangeDays * 864e5 : 0;
+    const perDay = new Map(); // key wd|day|slot -> [sum, n]
+    for (const r of rows) {
+      if (+r.t < cutoff) continue;
+      const L = local(r.t);
+      const k = `${L.wd}|${L.day}|${Math.floor(L.min / SLOT)}`;
+      const a = perDay.get(k) || [0, 0]; a[0] += r.p; a[1]++; perDay.set(k, a);
+    }
+    // stats[wd][slot] = Werte (ein Wert pro Kalendertag -> jeder Tag zählt gleich)
+    const vals = Array.from({ length: 7 }, () => Array.from({ length: 96 }, () => []));
+    const days = Array.from({ length: 7 }, () => new Set());
+    for (const [k, [s, n]] of perDay) {
+      const [wd, day, slot] = k.split("|");
+      vals[wd][slot].push(s / n); days[wd].add(day);
+    }
+    const q = (arr, f) => { const a = [...arr].sort((x, y) => x - y); const i = (a.length - 1) * f;
+      return a[Math.floor(i)] + (a[Math.ceil(i)] - a[Math.floor(i)]) * (i % 1); };
+    return vals.map((slots, wd) => ({
+      nDays: days[wd].size,
+      slots: slots.map(v => v.length ? { mean: v.reduce((a, b) => a + b, 0) / v.length,
+        lo: v.length >= 3 ? q(v, .25) : null, hi: v.length >= 3 ? q(v, .75) : null, n: v.length } : null)
+    }));
+  }
+
+  function bestWindows(day, wd, len, count = 3) {
+    const first = OPEN / SLOT, last = CLOSE[wd] / SLOT; // last = Slot-Index der Sperrstunde
+    const cands = [];
+    for (let s = first; s + len <= last; s++) {
+      let sum = 0, ok = true;
+      for (let i = s; i < s + len; i++) { const x = day.slots[i]; if (!x) { ok = false; break; } sum += x.mean; }
+      if (ok) cands.push({ s, e: s + len, mean: sum / len });
+    }
+    cands.sort((a, b) => a.mean - b.mean);
+    const out = [];
+    for (const c of cands) {
+      if (out.every(o => c.e <= o.s || c.s >= o.e)) out.push(c);
+      if (out.length >= count) break;
+    }
+    return out;
+  }
+
+  function todaySeries(rows) {
+    const today = local(new Date()).day;
+    return rows.filter(r => local(r.t).day === today).map(r => ({ min: local(r.t).min, p: r.p }));
+  }
+
+  // ---------- Darstellung ----------
+  const $ = id => document.getElementById(id);
+  const state = { rows: [], wd: local(new Date()).wd, demo: false };
+
+  function heatColor(p) {
+    // sequentiell, eine Farbe (Blau): wenig = hell/blass, viel = kräftig
+    const dark = matchMedia("(prefers-color-scheme: dark)").matches;
+    const a = dark ? [36, 48, 66] : [222, 236, 252], b = dark ? [157, 200, 247] : [15, 74, 150];
+    const t = Math.max(0, Math.min(1, p / 100));
+    return `rgb(${a.map((v, i) => Math.round(v + (b[i] - v) * t)).join(",")})`;
+  }
+
+  function renderNow() {
+    const r = state.rows[state.rows.length - 1];
+    if (!r) { $("nowPct").textContent = "–"; $("nowDetail").textContent = "noch keine Messung"; return; }
+    const ageMin = Math.round((Date.now() - r.t) / 6e4);
+    $("nowPct").textContent = Math.round(r.p) + " %";
+    const L = local(r.t);
+    const age = ageMin < 60 ? `vor ${ageMin} Min.` : `${DAYS[L.wd]} ${hhmm(L.min)}`;
+    $("nowDetail").textContent = `${r.c} von ${r.m} Leuten · ${age}`;
+    $("nowBar").style.width = Math.min(100, r.p) + "%";
+  }
+
+  function renderChips() {
+    $("dayChips").innerHTML = DAYS.map((d, i) =>
+      `<button class="chip" aria-pressed="${i === state.wd}" data-wd="${i}">${d}</button>`).join("");
+    $("dayChips").onclick = e => { const b = e.target.closest("[data-wd]"); if (b) { state.wd = +b.dataset.wd; render(); } };
+  }
+
+  function renderChart(agg) {
+    const svg = $("chart"), wd = state.wd, day = agg[wd];
+    const W = svg.clientWidth || 340, H = 240, m = { l: 34, r: 10, t: 10, b: 24 };
+    svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
+    const x0 = OPEN, x1 = CLOSE[wd];
+    const X = min => m.l + (min - x0) / (x1 - x0) * (W - m.l - m.r);
+    const Y = p => m.t + (1 - p / 100) * (H - m.t - m.b);
+    const len = +$("session").value;
+    const best = bestWindows(day, wd, len);
+    const isToday = wd === local(new Date()).wd && !state.demo;
+    const today = isToday ? todaySeries(state.rows) : [];
+    let g = "";
+    // beste Zeitfenster (hinterlegt)
+    best.forEach((b, i) => {
+      g += `<rect x="${X(b.s * SLOT)}" y="${m.t}" width="${X(b.e * SLOT) - X(b.s * SLOT)}" height="${H - m.t - m.b}" fill="var(--best)"/>`;
+      for (const ex of [X(b.s * SLOT), X(b.e * SLOT)])
+        g += `<line x1="${ex}" x2="${ex}" y1="${m.t}" y2="${H - m.b}" stroke="var(--best-edge)" stroke-width="1" stroke-dasharray="3 3" opacity=".7"/>`;
+      g += `<text x="${(X(b.s * SLOT) + X(b.e * SLOT)) / 2}" y="${m.t + 12}" text-anchor="middle" style="fill:var(--best-edge);font-weight:600">${i + 1}</text>`;
+    });
+    // Raster
+    for (const p of [0, 25, 50, 75, 100]) {
+      g += `<line x1="${m.l}" x2="${W - m.r}" y1="${Y(p)}" y2="${Y(p)}" stroke="var(--grid)" stroke-width="1"/>`;
+      g += `<text x="${m.l - 6}" y="${Y(p) + 4}" text-anchor="end">${p}%</text>`;
+    }
+    const step = W < 420 ? 180 : 120;
+    for (let t = 8 * 60; t <= x1; t += step) g += `<text x="${X(t)}" y="${H - 6}" text-anchor="middle">${t / 60}</text>`;
+    // Band (mittlere 50 % der Tage) + Durchschnittslinie
+    const pts = [];
+    for (let s = x0 / SLOT; s < x1 / SLOT; s++) { const v = day.slots[s]; pts.push(v ? { min: s * SLOT + SLOT / 2, ...v } : null); }
+    const segs = []; let cur = [];
+    for (const p of pts) { if (p) cur.push(p); else if (cur.length) { segs.push(cur); cur = []; } }
+    if (cur.length) segs.push(cur);
+    for (const sgm of segs) {
+      const band = sgm.filter(p => p.lo != null);
+      if (band.length > 1) g += `<path d="M${band.map(p => `${X(p.min)},${Y(p.hi)}`).join("L")}L${band.slice().reverse().map(p => `${X(p.min)},${Y(p.lo)}`).join("L")}Z" fill="var(--band)"/>`;
+      g += `<path d="M${sgm.map(p => `${X(p.min)},${Y(p.mean)}`).join("L")}" fill="none" stroke="var(--line)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>`;
+    }
+    if (today.length > 1)
+      g += `<path d="M${today.map(p => `${X(p.min)},${Y(p.p)}`).join("L")}" fill="none" stroke="var(--today)" stroke-width="2" stroke-linejoin="round"/>`;
+    g += `<line id="cross" y1="${m.t}" y2="${H - m.b}" stroke="var(--text-2)" stroke-width="1" visibility="hidden"/>`;
+    g += `<circle id="dot" r="4" fill="var(--line)" stroke="var(--surface)" stroke-width="2" visibility="hidden"/>`;
+    svg.innerHTML = g;
+
+    $("legend").innerHTML =
+      `<span><i style="background:var(--line)"></i>Ø ${DAYS_LONG[wd]} (${day.nDays} Tage)</span>` +
+      `<span><i class="box" style="background:var(--band)"></i>typische Spanne</span>` +
+      (today.length > 1 ? `<span><i style="background:var(--today)"></i>heute</span>` : "") +
+      `<span><i class="box" style="background:var(--best)"></i>beste Zeit</span>`;
+
+    $("bestList").innerHTML = best.length
+      ? `<ol class="best">${best.map(b => `<li><b>${hhmm(b.s * SLOT)}–${hhmm(b.e * SLOT)}</b> · Ø ${Math.round(b.mean)} %</li>`).join("")}</ol>`
+      : `<div class="muted">Noch zu wenig Daten für ${DAYS_LONG[wd]}.</div>`;
+
+    // Hover / Touch: Fadenkreuz + Tooltip
+    const wrap = $("chartWrap"), tip = $("tip");
+    const move = ev => {
+      const rect = svg.getBoundingClientRect();
+      const px = (ev.touches ? ev.touches[0].clientX : ev.clientX) - rect.left;
+      const min = x0 + (px * W / rect.width - m.l) / (W - m.l - m.r) * (x1 - x0);
+      if (min < x0 || min > x1) return hide();
+      const s = Math.floor(min / SLOT), v = day.slots[s];
+      const cx = X(s * SLOT + SLOT / 2) * rect.width / W;
+      const cross = $("cross"), dot = $("dot");
+      cross.setAttribute("x1", X(s * SLOT + SLOT / 2)); cross.setAttribute("x2", X(s * SLOT + SLOT / 2));
+      cross.setAttribute("visibility", "visible");
+      let html = `<b>${hhmm(s * SLOT)}</b> `;
+      if (v) {
+        dot.setAttribute("cx", X(s * SLOT + SLOT / 2)); dot.setAttribute("cy", Y(v.mean)); dot.setAttribute("visibility", "visible");
+        html += `Ø ${Math.round(v.mean)} %` + (v.lo != null ? ` (${Math.round(v.lo)}–${Math.round(v.hi)})` : "");
+      } else { dot.setAttribute("visibility", "hidden"); html += "keine Daten"; }
+      const tv = today.filter(p => Math.floor(p.min / SLOT) === s);
+      if (tv.length) html += ` · heute ${Math.round(tv[tv.length - 1].p)} %`;
+      tip.innerHTML = html; tip.style.display = "block";
+      tip.style.left = Math.max(70, Math.min(rect.width - 70, cx)) + "px";
+      tip.style.top = (v ? Y(v.mean) * rect.height / H - 10 : 20) + "px";
+    };
+    const hide = () => { tip.style.display = "none"; $("cross")?.setAttribute("visibility", "hidden"); $("dot")?.setAttribute("visibility", "hidden"); };
+    wrap.onmousemove = move; wrap.ontouchstart = move; wrap.ontouchmove = move;
+    wrap.onmouseleave = hide; wrap.ontouchend = () => setTimeout(hide, 1500);
+  }
+
+  function renderHeat(agg) {
+    let h = `<div></div>`;
+    for (let hr = 7; hr <= 22; hr++) h += `<div class="hl">${hr % 3 === 1 ? hr : ""}</div>`;
+    agg.forEach((day, wd) => {
+      h += `<div class="lab">${DAYS[wd]}</div>`;
+      for (let hr = 7; hr <= 22; hr++) {
+        const v = [0, 1, 2, 3].map(i => day.slots[hr * 4 + i]).filter(Boolean);
+        if (!v.length) { h += `<div class="cell na"></div>`; continue; }
+        const mean = v.reduce((a, b) => a + b.mean, 0) / v.length;
+        h += `<button class="cell" style="background:${heatColor(mean)}" data-wd="${wd}" title="${DAYS_LONG[wd]} ${hr}–${hr + 1} Uhr: Ø ${Math.round(mean)} %" aria-label="${DAYS_LONG[wd]} ${hr} bis ${hr + 1} Uhr, Durchschnitt ${Math.round(mean)} Prozent"></button>`;
+      }
+    });
+    $("heat").innerHTML = h;
+    $("heat").onclick = e => { const b = e.target.closest("[data-wd]"); if (b) { state.wd = +b.dataset.wd; render(); $("dayCard").scrollIntoView({ behavior: "smooth" }); } };
+    $("scaleBar").style.background = `linear-gradient(90deg, ${heatColor(0)}, ${heatColor(100)})`;
+  }
+
+  function renderBestTable(agg) {
+    const len = +$("session").value;
+    $("bestTable").innerHTML = agg.map((day, wd) => {
+      const b = bestWindows(day, wd, len, 1)[0];
+      return `<tr><td>${DAYS[wd]}</td><td>${b ? `${hhmm(b.s * SLOT)}–${hhmm(b.e * SLOT)}` : "–"}</td><td>${b ? Math.round(b.mean) + " %" : "–"}</td><td>${day.nDays}</td></tr>`;
+    }).join("");
+  }
+
+  function render() {
+    const agg = aggregate(state.rows, +$("range").value);
+    renderChips(); renderNow(); renderChart(agg); renderHeat(agg); renderBestTable(agg);
+    $("footer").textContent = state.demo
+      ? "Du siehst simulierte Beispieldaten, keine echten Messungen."
+      : `${state.rows.length} Messungen · Quelle: Boulderado-Zähler der Blockfabrik · aktualisiert ${new Date().toLocaleTimeString("de-AT", { hour: "2-digit", minute: "2-digit" })}`;
+  }
+
+  function showMessage(html) { $("message").innerHTML = html ? `<div class="card msg">${html}</div>` : ""; }
+
+  async function refresh() {
+    if (state.demo) return;
+    try {
+      state.rows = await load();
+      showMessage(state.rows.length ? "" : `Noch keine Messungen. Der Sammler läuft alle 10 Minuten während der Öffnungszeiten. <button class="link" id="demoBtn">Mit Beispieldaten ansehen</button>`);
+    } catch (err) {
+      showMessage(`Daten konnten nicht geladen werden (${err.message}). Läuft der Sammler schon? <button class="link" id="demoBtn">Mit Beispieldaten ansehen</button>`);
+    }
+    const btn = $("demoBtn");
+    if (btn) btn.onclick = () => { state.demo = true; state.rows = demoData(); $("demoBadge").hidden = false; showMessage(""); render(); };
+    render();
+  }
+
+  ["range", "session"].forEach(id => $(id).addEventListener("change", render));
+  addEventListener("resize", () => { clearTimeout(window._rz); window._rz = setTimeout(render, 150); });
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) refresh(); });
+  setInterval(refresh, 5 * 60e3);
+  if (new URLSearchParams(location.search).has("demo")) { state.demo = true; state.rows = demoData(); $("demoBadge").hidden = false; render(); }
+  else refresh();
+
+  if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
+})();
+</script>
+</body>
+</html>
