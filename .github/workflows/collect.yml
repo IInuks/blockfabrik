@@ -1,0 +1,47 @@
+name: Auslastung sammeln
+
+on:
+  schedule:
+    - cron: "*/10 5-22 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: collect
+  cancel-in-progress: false
+
+jobs:
+  collect:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Daten-Branch vorbereiten
+        run: |
+          git config user.name "auslastung-bot"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          if git fetch --depth 1 origin data:data 2>/dev/null; then
+            git worktree add d data
+          else
+            git worktree add --orphan -b data d
+          fi
+
+      - name: Abfragen
+        env:
+          BOULDERADO_URL: ${{ vars.BOULDERADO_URL }}
+          FORCE: ${{ github.event_name == 'workflow_dispatch' && '1' || '' }}
+        run: python3 collect.py d/occupancy.csv
+
+      - name: Speichern
+        run: |
+          cd d
+          git add occupancy.csv 2>/dev/null || exit 0
+          if git diff --cached --quiet; then echo "Keine neuen Daten"; exit 0; fi
+          git commit -q -m "Messung $(date -u +%FT%TZ)"
+          for i in 1 2 3; do
+            git push origin data && exit 0
+            git pull --rebase -q origin data
+          done
+          exit 1
