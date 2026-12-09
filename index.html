@@ -45,7 +45,7 @@
   .chartwrap { position: relative; touch-action: pan-y; }
   svg text { fill: var(--text-2); font-size: 11px; }
   .tip { position: absolute; pointer-events: none; background: var(--text); color: var(--surface);
-    padding: 6px 8px; border-radius: 8px; font-size: 12px; white-space: nowrap; display: none;
+    padding: 6px 8px; border-radius: 8px; font-size: 12px; white-space: nowrap; display: none; line-height: 1.45;
     transform: translate(-50%, -100%); }
   .legend { display: flex; gap: 14px; flex-wrap: wrap; font-size: 13px; color: var(--text-2); margin-top: 6px; }
   .legend i { display: inline-block; width: 14px; height: 3px; border-radius: 2px; vertical-align: middle; margin-right: 5px; }
@@ -274,7 +274,7 @@
 
   function todaySeries(rows) {
     const today = local(new Date()).day;
-    return rows.filter(r => local(r.t).day === today).map(r => ({ min: local(r.t).min, p: r.p }));
+    return rows.filter(r => local(r.t).day === today).map(r => ({ min: local(r.t).min, p: r.p, c: r.c }));
   }
 
   // ---------- Darstellung ----------
@@ -383,13 +383,15 @@
       const cross = $("cross"), dot = $("dot");
       cross.setAttribute("x1", X(s * SLOT + SLOT / 2)); cross.setAttribute("x2", X(s * SLOT + SLOT / 2));
       cross.setAttribute("visibility", "visible");
-      let html = `<b>${hhmm(s * SLOT)}</b> `;
+      const people = pct => Math.round(pct * CAP / 100);
+      let html = `<b>${hhmm(s * SLOT)}–${hhmm(s * SLOT + SLOT)}</b>`;
       if (v) {
         dot.setAttribute("cx", X(s * SLOT + SLOT / 2)); dot.setAttribute("cy", Y(v.mean)); dot.setAttribute("visibility", "visible");
-        html += `Ø ${Math.round(v.mean)} %` + (v.lo != null ? ` (${Math.round(v.lo)}–${Math.round(v.hi)})` : "");
-      } else { dot.setAttribute("visibility", "hidden"); html += "keine Daten"; }
+        html += `<br>Ø ${Math.round(v.mean)} % · ca. ${people(v.mean)} Leute`;
+        if (v.lo != null) html += `<br><span style="opacity:.75">meist ${people(v.lo)}–${people(v.hi)} Leute</span>`;
+      } else { dot.setAttribute("visibility", "hidden"); html += "<br>keine Daten"; }
       const tv = today.filter(p => Math.floor(p.min / SLOT) === s);
-      if (tv.length) html += ` · heute ${Math.round(tv[tv.length - 1].p)} %`;
+      if (tv.length) { const last = tv[tv.length - 1]; html += `<br>heute ${Math.round(last.p)} % · ${last.c} Leute`; }
       tip.innerHTML = html; tip.style.display = "block";
       tip.style.left = Math.max(70, Math.min(rect.width - 70, cx)) + "px";
       tip.style.top = (v ? Y(v.mean) * rect.height / H - 10 : 20) + "px";
@@ -408,7 +410,7 @@
         const v = [0, 1, 2, 3].map(i => day.slots[hr * 4 + i]).filter(Boolean);
         if (!v.length) { h += `<div class="cell na"></div>`; continue; }
         const mean = v.reduce((a, b) => a + b.mean, 0) / v.length;
-        h += `<button class="cell" style="background:${heatColor(mean)}" data-wd="${wd}" title="${DAYS_LONG[wd]} ${hr}–${hr + 1} Uhr: Ø ${Math.round(mean)} %" aria-label="${DAYS_LONG[wd]} ${hr} bis ${hr + 1} Uhr, Durchschnitt ${Math.round(mean)} Prozent"></button>`;
+        h += `<button class="cell" style="background:${heatColor(mean)}" data-wd="${wd}" title="${DAYS_LONG[wd]} ${hr}–${hr + 1} Uhr: Ø ${Math.round(mean)} % (ca. ${Math.round(mean * CAP / 100)} Leute)" aria-label="${DAYS_LONG[wd]} ${hr} bis ${hr + 1} Uhr, Durchschnitt ${Math.round(mean)} Prozent"></button>`;
       }
     });
     $("heat").innerHTML = h;
