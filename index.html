@@ -140,13 +140,24 @@
   const DAYS_LONG = ["Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag", "Sonntag"];
 
   // Datenquelle: ?src=URL, sonst automatisch aus <user>.github.io/<repo>/ abgeleitet
-  function dataUrl() {
+  // Die Blockfabrik-Webseite rechnet mit ca. 230 Leuten als 100 %
+  // (abgeglichen mit zwei Vergleichen: 88 Leute = 38 %, ~93 Leute = 40 %).
+  // Der Zaehler selbst meldet 300 als Maximum. Mit ?kap=250 o.ae. ueberschreibbar.
+  const CAP = +new URLSearchParams(location.search).get("kap") || 230;
+
+  // Datenquellen: zuerst die GitHub-API (ohne Zwischenspeicher, also aktuell),
+  // bei Problemen (z. B. Limit von 60 Abrufen/Stunde) die normale Rohdatei.
+  function dataSources() {
     const q = new URLSearchParams(location.search);
-    if (q.get("src")) return q.get("src");
+    if (q.get("src")) return [{ url: q.get("src") }];
     const m = location.hostname.match(/^([^.]+)\.github\.io$/i);
     const repo = location.pathname.split("/").filter(Boolean)[0];
-    if (m && repo) return `https://raw.githubusercontent.com/${m[1]}/${repo}/data/occupancy.csv`;
-    return "occupancy.csv";
+    if (m && repo) return [
+      { url: `https://api.github.com/repos/${m[1]}/${repo}/contents/occupancy.csv?ref=data`,
+        headers: { Accept: "application/vnd.github.raw" } },
+      { url: `https://raw.githubusercontent.com/${m[1]}/${repo}/data/occupancy.csv` },
+    ];
+    return [{ url: "occupancy.csv" }];
   }
 
   // ---------- Zeit-Helfer ----------
@@ -162,17 +173,26 @@
 
   // ---------- Daten laden ----------
   async function load() {
-    const res = await fetch(dataUrl() + (dataUrl().includes("?") ? "&" : "?") + "t=" + Date.now(), { cache: "no-store" });
-    if (!res.ok) throw new Error("HTTP " + res.status);
-    return parseCsv(await res.text());
+    let lastErr;
+    for (const src of dataSources()) {
+      try {
+        const url = src.url + (src.url.includes("?") ? "&" : "?") + "t=" + Date.now();
+        const res = await fetch(url, { cache: "no-store", headers: src.headers || {} });
+        if (!res.ok) throw new Error("HTTP " + res.status);
+        return parseCsv(await res.text());
+      } catch (err) { lastErr = err; }
+    }
+    throw lastErr;
   }
   function parseCsv(text) {
     const rows = [];
     for (const line of text.trim().split(/\r?\n/).slice(1)) {
       const [ts, counter, maxcount, pct] = line.split(",");
       const t = new Date(ts);
-      const p = parseFloat(pct);
-      if (!isNaN(t) && !isNaN(p)) rows.push({ t, p: Math.min(p, 100), c: +counter, m: +maxcount });
+      const c = parseInt(counter, 10);
+      // Prozent wie auf der Blockfabrik-Seite: Leute / ca. 230
+      const p = !isNaN(c) ? c / CAP * 100 : parseFloat(pct);
+      if (!isNaN(t) && !isNaN(p)) rows.push({ t, p: Math.min(Math.round(p * 10) / 10, 100), c, m: CAP });
     }
     return rows;
   }
@@ -275,8 +295,8 @@
     const ageMin = Math.round((Date.now() - r.t) / 6e4);
     $("nowPct").textContent = Math.round(r.p) + " %";
     const L = local(r.t);
-    const age = ageMin < 60 ? `vor ${ageMin} Min.` : `${DAYS[L.wd]} ${hhmm(L.min)}`;
-    $("nowDetail").textContent = `${r.c} von ${r.m} Leuten · ${age}`;
+    const age = ageMin < 1 ? "gerade eben" : ageMin < 60 ? `vor ${ageMin} Min.` : `${DAYS[L.wd]} ${hhmm(L.min)}`;
+    $("nowDetail").textContent = `${r.c} Leute · ${age}`;
     $("nowBar").style.width = Math.min(100, r.p) + "%";
   }
 
@@ -455,7 +475,7 @@
   ["range", "session"].forEach(id => $(id).addEventListener("change", render));
   addEventListener("resize", () => { clearTimeout(window._rz); window._rz = setTimeout(render, 150); });
   document.addEventListener("visibilitychange", () => { if (!document.hidden) refresh(); });
-  setInterval(refresh, 5 * 60e3);
+  setInterval(() => { if (!document.hidden) refresh(); }, 2 * 60e3);
   if (new URLSearchParams(location.search).has("demo")) { state.demo = true; state.rows = demoData(); $("demoBadge").hidden = false; render(); }
   else refresh();
 
